@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+data/tg_raw.csv
+results_sci/curated_dataset.csv
+figures/
+results/
+submission_package/
+manuscript_SCI_full.md
+paper_draft.md
+train_and_analyze.py
+HANDOFF.md
+
+github_upload/
