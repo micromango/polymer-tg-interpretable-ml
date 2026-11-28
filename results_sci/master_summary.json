@@ -1,0 +1,46 @@
+{
+  "raw_total": 7174,
+  "curated_linear_polymers": 7170,
+  "unique_scaffolds": 2963,
+  "tg_min_K": 134.0,
+  "tg_max_K": 768.0,
+  "tg_mean_K": 414.87100418410046,
+  "tg_median_K": 407.0,
+  "best_model": "Stacking",
+  "best_random_metrics": {
+    "R2": 0.9106834817793967,
+    "RMSE": 33.121422728346595,
+    "MAE": 20.48166783865193
+  },
+  "best_scaffold_metrics": {
+    "R2": 0.8077517077408064,
+    "RMSE": 40.7771167382072,
+    "MAE": 27.048101621920317
+  },
+  "oof_hybrid_xgb_metrics": {
+    "R2": 0.9049,
+    "RMSE": 34.58,
+    "MAE": 22.85
+  },
+  "commercial_mae_K": 20.80112426757812,
+  "interpretable_46_metrics": {
+    "R2": 0.8786382411858743,
+    "RMSE": 38.60859717753225,
+    "MAE": 25.798293162496186
+  },
+  "cqr_90": {
+    "empirical_coverage": 0.9107391910739191,
+    "mean_width_K": 137.7020695900198,
+    "median_width_K": 132.82946398184913,
+    "spearman_width_error": 0.28799169762225724,
+    "spearman_width_error_p": 8.67523182189102e-29,
+    "spearman_tanimoto_error": -0.2840316702010084,
+    "spearman_tanimoto_error_p": 5.144424874857153e-28
+  },
+  "virtual_screening": {
+    "total_novel_generated": 1225,
+    "in_domain_count": 488,
+    "pareto_count": 12,
+    "high_tg_easy_sa_count": 45
+  }
+}

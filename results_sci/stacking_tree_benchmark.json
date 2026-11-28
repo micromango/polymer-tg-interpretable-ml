@@ -1,0 +1,10 @@
+{
+  "Model": "Stacking-Tree (XGB+LGBM+ET)",
+  "Random_Train_R2": 0.9950210311260989,
+  "Random_Test_R2": 0.9089146179977388,
+  "Random_Test_RMSE": 33.447790411473065,
+  "Random_Test_MAE": 20.87498824431861,
+  "Scaffold_Test_R2": 0.8066878407389336,
+  "Scaffold_Test_RMSE": 40.88978764331053,
+  "Scaffold_Test_MAE": 27.188920286026825
+}
