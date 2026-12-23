@@ -18,11 +18,11 @@
     "MAE": 27.048101621920317
   },
   "oof_hybrid_xgb_metrics": {
-    "R2": 0.9049,
-    "RMSE": 34.58,
-    "MAE": 22.85
+    "R2": 0.9048721520134259,
+    "RMSE": 34.58872906101106,
+    "MAE": 22.84652391794968
   },
-  "commercial_mae_K": 20.80112426757812,
+  "commercial_mae_K": 20.393147583007817,
   "interpretable_46_metrics": {
     "R2": 0.8786382411858743,
     "RMSE": 38.60859717753225,
@@ -38,9 +38,9 @@
     "spearman_tanimoto_error_p": 5.144424874857153e-28
   },
   "virtual_screening": {
-    "total_novel_generated": 1225,
-    "in_domain_count": 488,
-    "pareto_count": 12,
-    "high_tg_easy_sa_count": 45
+    "total_novel_generated": 1139,
+    "in_domain_count": 418,
+    "pareto_count": 13,
+    "high_tg_easy_sa_count": 32
   }
 }
