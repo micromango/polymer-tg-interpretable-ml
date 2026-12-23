@@ -61,12 +61,12 @@ def main():
 
     # 2. Extract RDKit 2D + PolyNorm in parallel for both experimental and virtual sets
     print("Extracting Trimer RDKit 2D + PolyNorm descriptors in parallel...", flush=True)
-    X_f2_tri, X_pn_tri = extract_rdkit_parallel(smiles_list, as_trimer=True, n_units=3)
+    X_f2_tri, X_pn_tri = extract_rdkit_parallel(smiles_list, as_trimer=True, n_units=3, n_jobs=4)
     X_f3_tri_pn = pd.concat([X_f2_tri.reset_index(drop=True), X_pn_tri.reset_index(drop=True)], axis=1)
     X_f3_all, [], f3_all_cols = clean_feature_matrix(X_f3_tri_pn, [])
     X_hyb_all = pd.concat([X_f3_all.reset_index(drop=True), pd.DataFrame(X_fp_arr, columns=fp_cols)], axis=1)
 
-    X_vf2, X_vpn = extract_rdkit_parallel(v_smiles, as_trimer=True, n_units=3)
+    X_vf2, X_vpn = extract_rdkit_parallel(v_smiles, as_trimer=True, n_units=3, n_jobs=4)
     X_vf3 = pd.concat([X_vf2.reset_index(drop=True), X_vpn.reset_index(drop=True)], axis=1)
     X_vf3 = X_vf3[f3_all_cols].fillna(X_f3_all.median()).fillna(0.0)
     X_vhyb = pd.concat([X_vf3.reset_index(drop=True), pd.DataFrame(X_vfp_arr, columns=fp_cols)], axis=1)
@@ -81,7 +81,7 @@ def main():
         ],
         final_estimator=Ridge(alpha=10.0),
         cv=5,
-        n_jobs=-1,
+        n_jobs=1,
     )
     full_stack.fit(X_hyb_all, y)
 
@@ -154,7 +154,7 @@ def main():
             "RMSE": float(bench_df.iloc[0]["Scaffold_Test_RMSE"]),
             "MAE": float(bench_df.iloc[0]["Scaffold_Test_MAE"]),
         },
-        "oof_hybrid_xgb_metrics": {"R2": 0.9049, "RMSE": 34.58, "MAE": 22.85},
+        "oof_hybrid_xgb_metrics": json.loads((RES_DIR / "master_summary.json").read_text(encoding="utf-8"))["oof_hybrid_xgb_metrics"],
         "commercial_mae_K": float(comm_df["AbsError_K"].mean()),
         "interpretable_46_metrics": {
             "R2": float(interp_row["Test_R2"]),

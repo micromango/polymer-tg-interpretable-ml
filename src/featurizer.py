@@ -1,6 +1,9 @@
+import math
 import os
 import sys
 import warnings
+from collections import Counter
+from functools import lru_cache
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
@@ -19,16 +22,15 @@ if _SA_DIR not in sys.path:
     sys.path.append(_SA_DIR)
 import sascorer  # noqa: E402
 
-# Pre-compiled SMARTS patterns (fast!)
-FAMILY_SMARTS: List[Tuple[str, str]] = [
-    ("Polyimide", "[#6](=O)N([#6]=O)"),
-    ("Polyamide", "[NX3;H1,H2][CX3](=O)[#6]"),
-    ("Polyester", "[#6][CX3](=O)[OX2][#6]"),
-    ("Fluoropolymer", "[F]"),
-    ("Polyether", "[#6;!$(C=O)][OX2][#6;!$(C=O)]"),
-    ("Aromatic_Hydrocarbon", "c1ccccc1"),
-]
-_FAMILY_PATS = [(name, Chem.MolFromSmarts(sma)) for name, sma in FAMILY_SMARTS]
+# Pre-compiled SMARTS patterns (fast and chemically accurate!)
+_PAT_IMIDE_FAM = Chem.MolFromSmarts("[#6](=O)[#7][#6](=O)")  # matches aliphatic N and aromaticized n (e.g. PMDA/Kapton)
+_PAT_AMIDE_FAM = Chem.MolFromSmarts("[#7X3;H1,H2][CX3](=O)[#6]")
+_PAT_ESTER_FAM = Chem.MolFromSmarts("[#6][CX3](=O)[OX2][#6]")
+_PAT_CARB_FAM = Chem.MolFromSmarts("[OX2][CX3](=O)[OX2]")
+_PAT_ETHER_FAM = Chem.MolFromSmarts("[#6;!$([#6]=O)][OX2][#6;!$([#6]=O)]")
+_PAT_AROM_FAM = Chem.MolFromSmarts("a")
+
+# Keep original descriptor-feature SMARTS unchanged for PolyNorm reproducibility
 _PAT_AMIDE = Chem.MolFromSmarts("[NX3][CX3](=O)")
 _PAT_IMIDE = Chem.MolFromSmarts("[#6](=O)N([#6]=O)")
 _PAT_ESTER = Chem.MolFromSmarts("[#6][CX3](=O)[OX2][#6]")
@@ -41,6 +43,79 @@ def canonicalize_psmiles(smi: str) -> Optional[str]:
     if mol is None:
         return None
     return Chem.MolToSmiles(mol, canonical=True)
+
+
+def empirical_formula_sig(psmiles: str) -> Tuple[Optional[Tuple[Tuple[int, int], ...]], int]:
+    """Return reduced empirical heavy-atom formula signature and non-dummy heavy-atom count."""
+    mol = Chem.MolFromSmiles(psmiles)
+    if mol is None:
+        return None, 0
+    counts = Counter(a.GetAtomicNum() for a in mol.GetAtoms() if a.GetAtomicNum() > 0)
+    if not counts:
+        return None, 0
+    g = math.gcd(*counts.values())
+    return tuple(sorted((k, v // g) for k, v in counts.items())), sum(counts.values())
+
+
+@lru_cache(maxsize=50000)
+def cyclic_kmer_smiles(psmiles: str, k: int) -> str:
+    """Build ring-closed k-mer canonical SMILES via Chem.molzip (invariant to repeat-unit cut points)."""
+    mol = Chem.MolFromSmiles(psmiles)
+    if mol is None:
+        return ""
+    d_idxs = [a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() == 0]
+    if len(d_idxs) != 2:
+        return ""
+    if k == 1 and len(Chem.GetShortestPath(mol, d_idxs[0], d_idxs[1])) < 5:
+        return ""
+    units = []
+    for idx_u in range(k):
+        m_u = Chem.Mol(mol)
+        ds = [a for a in m_u.GetAtoms() if a.GetAtomicNum() == 0]
+        ds[0].SetAtomMapNum(idx_u + 1)
+        ds[1].SetAtomMapNum(((idx_u + 1) % k) + 1)
+        units.append(m_u)
+    try:
+        combo = units[0]
+        for m_u in units[1:]:
+            combo = Chem.CombineMols(combo, m_u)
+        cyc = Chem.molzip(combo)
+        Chem.SanitizeMol(cyc)
+        return Chem.MolToSmiles(cyc, canonical=True)
+    except Exception:
+        return ""
+
+
+def are_periodic_equivalent(smi_a: str, na: int, smi_b: str, nb: int) -> bool:
+    """Check whether two 2-star PSMILES define the same infinite periodic chain (cut-point & repeat-multiple invariant)."""
+    if na == 0 or nb == 0:
+        return False
+    L = math.lcm(na, nb)
+    ka, kb = L // na, L // nb
+    if ka > 4 or kb > 4 or L > 120:
+        return False
+    if L < 3:
+        ka *= 2
+        kb *= 2
+    ca, cb = cyclic_kmer_smiles(smi_a, ka), cyclic_kmer_smiles(smi_b, kb)
+    if ca and cb and ca == cb:
+        return True
+    if (not ca or not cb) and ka <= 2 and kb <= 2:
+        ca, cb = cyclic_kmer_smiles(smi_a, ka * 2), cyclic_kmer_smiles(smi_b, kb * 2)
+        return bool(ca and cb and ca == cb)
+    return False
+
+
+def cyclic_repeat_unit_key(psmiles: str, n_units: int = 2) -> str:
+    """Backwards-compatible ring-closed n-mer canonical SMILES helper."""
+    canon = canonicalize_psmiles(psmiles)
+    if canon is None:
+        return ""
+    for k_units in (n_units, 3):
+        res = cyclic_kmer_smiles(canon, k_units)
+        if res:
+            return res
+    return canon
 
 
 def cap_psmiles(mol: Chem.Mol, cap_atomic_num: int = 6) -> Optional[Chem.Mol]:
@@ -123,15 +198,74 @@ def build_oligomer(psmiles: str, n_units: int = 3, cap: bool = True) -> Optional
     return cap_psmiles(curr, cap_atomic_num=6) if cap else curr
 
 
-def classify_polymer_family(trimer_mol: Optional[Chem.Mol]) -> str:
+def _backbone_extended_atoms(tri_u: Chem.Mol) -> set:
+    """Return atom indices on the shortest backbone path between terminal '*' atoms plus any SSSR ring sharing >=2 atoms with that path."""
+    dummies = [a.GetIdx() for a in tri_u.GetAtoms() if a.GetAtomicNum() == 0]
+    if len(dummies) != 2:
+        return set()
+    bb = set(Chem.GetShortestPath(tri_u, dummies[0], dummies[1]))
+    bb_ext = set(bb)
+    for ring in tri_u.GetRingInfo().AtomRings():
+        rset = set(ring)
+        if len(rset & bb) >= 2:
+            bb_ext |= rset
+    return bb_ext
+
+
+def classify_polymer_family(trimer_mol: Optional[Chem.Mol], psmiles: Optional[str] = None) -> str:
+    """Priority-ordered operational structural classification across 10 polymer families.
+
+    Requires main-chain (extended backbone-path) membership for Polyimide, Polyamide,
+    Polyester/Polycarbonate, and Polyether linkages when ``psmiles`` is provided,
+    preventing pendant side-chain groups (e.g., polymethacrylamides, poly(vinyl ethers),
+    pendant phthalimides) from overriding the polymer backbone class.
+    """
     if trimer_mol is None:
-        return "Other"
-    for fam_name, pat in _FAMILY_PATS:
-        if pat is not None and trimer_mol.HasSubstructMatch(pat):
-            return fam_name
+        return "Other_Hetero"
+
+    tri_u = build_oligomer(psmiles, n_units=3, cap=False) if psmiles is not None else None
+    bb_ext = _backbone_extended_atoms(tri_u) if tri_u is not None else set()
+
+    if tri_u is not None and bb_ext:
+        for m in tri_u.GetSubstructMatches(_PAT_IMIDE_FAM):
+            if m[2] in bb_ext and (m[0] in bb_ext or m[3] in bb_ext):
+                return "Polyimide"
+        for m in tri_u.GetSubstructMatches(_PAT_AMIDE_FAM):
+            if m[0] in bb_ext and m[1] in bb_ext:
+                return "Polyamide"
+        for m in tri_u.GetSubstructMatches(_PAT_ESTER_FAM):
+            if m[1] in bb_ext and m[3] in bb_ext:
+                return "Polyester"
+        for m in tri_u.GetSubstructMatches(_PAT_CARB_FAM):
+            if m[0] in bb_ext and m[1] in bb_ext and m[3] in bb_ext:
+                return "Polyester"
+    else:
+        if trimer_mol.HasSubstructMatch(_PAT_IMIDE_FAM):
+            return "Polyimide"
+        if trimer_mol.HasSubstructMatch(_PAT_AMIDE_FAM):
+            return "Polyamide"
+        if trimer_mol.HasSubstructMatch(_PAT_ESTER_FAM):
+            return "Polyester"
+
     atoms = {a.GetAtomicNum() for a in trimer_mol.GetAtoms()}
+    if 9 in atoms:
+        return "Fluoropolymer"
     if 14 in atoms:
         return "Polysiloxane_Other"
+
+    if tri_u is not None and bb_ext:
+        for m in tri_u.GetSubstructMatches(_PAT_ETHER_FAM):
+            if m[0] in bb_ext and m[1] in bb_ext and m[2] in bb_ext:
+                return "Polyether"
+    elif trimer_mol.HasSubstructMatch(_PAT_ETHER_FAM):
+        return "Polyether"
+
+    if trimer_mol.HasSubstructMatch(_PAT_ESTER_FAM):
+        return "Polyacrylate_Vinyl"
+    if atoms.issubset({1, 6}):
+        if trimer_mol.HasSubstructMatch(_PAT_AROM_FAM):
+            return "Aromatic_Hydrocarbon"
+        return "Vinyl_Polyolefin"
     if atoms.issubset({1, 6, 17, 35}):
         return "Vinyl_Polyolefin"
     return "Other_Hetero"

@@ -78,7 +78,7 @@ def make_graphical_abstract():
     c1_lines = [
         ("7,170 Linear Homopolymers", 11.2, "bold", "#1b365d"),
         ("Tg: 134–768 K | 2,963 Scaffolds", 9.6, "normal", "#333333"),
-        ("9 Chemical Families (SMARTS)", 9.6, "normal", "#333333"),
+        ("10 Chemical Families (SMARTS)", 9.6, "normal", "#333333"),
         ("", 6, "normal", "#333333"),
         ("Head-to-Tail Trimerization (n=3)", 10.5, "bold", "#2e75b6"),
         ("Restores inter-unit ester, amide,\nimide & ether junctions (* -> C)", 9.2, "normal", "#333333"),
@@ -139,14 +139,17 @@ def make_graphical_abstract():
         ax_s.text(v + 1.2, i, f"{v:.1f}", va="center", fontsize=7.5, fontweight="bold")
     ax_s.set_title("Top TreeSHAP Features", fontsize=9.0, fontweight="bold", pad=4)
 
+    hm = pd.read_csv(RES_DIR / "shap_family_heatmap.csv", index_col=0)
+    pa_hb = float(hm.loc["NumHDonors", "Polyamide"] + hm.loc["HBondDonorDensity", "Polyamide"])
+    fl_pol = float(hm.loc["MaxPartialCharge", "Fluoropolymer"] + hm.loc["TPSA", "Fluoropolymer"])
     ax.text(
         9.17, 1.66,
         "Top Model Attributions:\n"
         "• RotatableBondRatio (ρ = −0.988)\n"
         "• RigidityIndex (ρ = +0.965)\n\n"
-        "Class-Specific Patterns:\n"
-        "• Polyamides: 15.2% H-Bonding\n"
-        "• Fluoropolymers: 16.1% Polarity",
+        "Class-Specific (of 46 Feats):\n"
+        f"• Polyamides: {pa_hb:.1f}% H-Bonding\n"
+        f"• Fluoropolymers: {fl_pol:.1f}% Polarity",
         fontsize=8.8, color="#78350f", ha="center", va="top", linespacing=1.32
     )
 

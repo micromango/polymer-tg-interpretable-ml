@@ -124,7 +124,21 @@ print("\n=== 6. Check Forbidden Overclaims & Stale Numbers ===")
 for kw in [
     "state-of-the-art",
     "high-confidence",
-    "414.95",
+    "1,225",
+    "1,141",
+    "15.2%",
+    "16.1%",
+    "63.7%",
+    "488 in-domain",
+    "420 in-domain",
+    "12 Pareto",
+    "11 Pareto",
+    "603.4",
+    "429.1",
+    "20.8 K",
+    "4,4'-DDS",
+    "1,765",
+    "1,632",
     "111.7",
     "626.8",
     "DSDA",
@@ -140,11 +154,69 @@ for kw in [
     "mechanistic",
     "universal primary",
     "progressive gains",
+    "chemically exact",
+    "without group-size sorting",
+    "no group-size sorting",
+    "unbiased 5-fold",
+    "strictly novel",
+    "1,794",
+    "1,015",
+    "11.3%",
 ]:
     if kw in tex or kw in bld or kw in cl:
         errors.append(f"FOUND stale/forbidden phrase '{kw}': tex={kw in tex}, bld={kw in bld}, cl={kw in cl}")
 
-print("\n=== 7. LaTeX ZIP Contents & Freshness ===")
+print("\n=== 7. GroupKFold Reproducibility, README Sync & Chemical Family Sanity ===")
+gcv_script = base / "src" / "benchmark_group_cv.py"
+gcv_json = res / "scaffold_group_cv.json"
+if not gcv_script.exists():
+    errors.append("Missing reproducible GroupKFold script: src/benchmark_group_cv.py")
+if not gcv_json.exists():
+    errors.append("Missing GroupKFold results: results_sci/scaffold_group_cv.json")
+else:
+    gcv = json.loads(gcv_json.read_text(encoding="utf-8"))
+    st_gcv = gcv["Stacking-Tree"]
+    for val in [f"{st_gcv['R2_mean']:.4f}", f"{st_gcv['R2_std']:.4f}"]:
+        if val not in tex or val not in bld:
+            errors.append(f"GroupKFold Stacking-Tree metric {val} missing in tex/bld")
+    print(f"GroupKFold verified: Stacking-Tree R2 = {st_gcv['R2_mean']:.4f} +/- {st_gcv['R2_std']:.4f}")
+
+readme_text = (base / "README.md").read_text(encoding="utf-8")
+for req in ["1,139", "418", "13", "benchmark_group_cv.py"]:
+    if req not in readme_text:
+        errors.append(f"README.md missing expected updated token: {req}")
+for stale in ["1,225", "1,141", "488 in-domain", "420 in-domain", "12 Pareto", "11 Pareto"]:
+    if stale in readme_text:
+        errors.append(f"README.md contains stale token: {stale}")
+print("README.md consistency verified.")
+
+from rdkit import Chem
+ah_df = df[df["family"] == "Aromatic_Hydrocarbon"]
+ah_hetero = 0
+for s in ah_df["canon_smiles"]:
+    m = Chem.MolFromSmiles(s)
+    if m and any(a.GetAtomicNum() not in (0, 1, 6) for a in m.GetAtoms()):
+        ah_hetero += 1
+if ah_hetero > 0:
+    errors.append(f"Aromatic_Hydrocarbon contains {ah_hetero} heteroatom polymers!")
+print(f"Aromatic_Hydrocarbon chemical purity verified: {len(ah_df)} entries, {ah_hetero} heteroatoms.")
+
+acyclic_c_flags = 0
+for _, r in df[df["family"].isin({"Polyimide", "Polyamide", "Polyester", "Polyether"})].iterrows():
+    mo = Chem.MolFromSmiles(r["canon_smiles"])
+    if mo is None:
+        continue
+    dums = [a.GetIdx() for a in mo.GetAtoms() if a.GetAtomicNum() == 0]
+    if len(dums) != 2:
+        continue
+    bb_inner = [mo.GetAtomWithIdx(i) for i in Chem.GetShortestPath(mo, dums[0], dums[1]) if mo.GetAtomWithIdx(i).GetAtomicNum() != 0]
+    if bb_inner and all(a.GetAtomicNum() == 6 and not a.IsInRing() for a in bb_inner):
+        acyclic_c_flags += 1
+if acyclic_c_flags > 0:
+    errors.append(f"Backbone check failed: {acyclic_c_flags} PI/PA/PEs/PE entries have acyclic-C-only backbone!")
+print(f"Main-chain backbone integrity verified: {acyclic_c_flags} acyclic-C-only flags across PI/PA/PEs/PE.")
+
+print("\n=== 8. LaTeX ZIP Contents & Freshness ===")
 with zipfile.ZipFile(pkg / "Elsevier_LaTeX_Bundle.zip") as zf:
     for info in zf.infolist():
         print(f"  {info.filename:45s} {info.file_size:8d} bytes  {info.date_time}")

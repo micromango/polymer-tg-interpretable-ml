@@ -373,9 +373,9 @@ def fig6_shap_family_heatmap():
     fig, ax = plt.subplots(figsize=(9.2, 6.2))
     sns.heatmap(
         hm, annot=True, fmt=".1f", cmap="YlGnBu", linewidths=0.6, linecolor="white",
-        cbar_kws={"label": "Normalized SHAP Contribution (%)"}, ax=ax
+        cbar_kws={"label": "Share of Total 46-Feature |SHAP| (%)"}, ax=ax
     )
-    ax.set_title("Polymer-Family-Stratified SHAP Attribution Profile (Normalized %)")
+    ax.set_title("Polymer-Family-Stratified SHAP Profile (% of All 46 Features)")
     ax.set_xlabel("Polymer Family")
     ax.set_ylabel("Top 12 Interpretable Trimer + PolyNorm Descriptors")
     plt.tight_layout()

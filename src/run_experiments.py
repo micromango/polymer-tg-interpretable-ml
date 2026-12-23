@@ -176,7 +176,7 @@ def main():
     monos_capped = [cap_psmiles(m) for m in monos]
     trimers = [build_oligomer(s, n_units=3, cap=True) for s in smiles_list]
 
-    df["family"] = [classify_polymer_family(m) for m in trimers]
+    df["family"] = [classify_polymer_family(m, s) for m, s in zip(trimers, smiles_list)]
     df["scaffold"] = [get_murcko_scaffold(m, s) for m, s in zip(trimers, smiles_list)]
     df["sa_score"] = [compute_sa_score(m) for m in monos_capped]
     df.to_csv(RES_DIR / "curated_dataset.csv", index=False)
@@ -439,18 +439,18 @@ def main():
     print("Top 10 Global Interpretable SHAP Features:", flush=True)
     print(global_shap.head(10).to_string(index=False), flush=True)
 
-    major_families = fam_stats.head(6)["family"].tolist()
+    major_families = [f for f in fam_stats["family"].tolist() if f != "Other_Hetero"][:6]
     top12_feats = global_shap.head(12)["Feature"].tolist()
     top12_idx = [int_cols.index(f) for f in top12_feats]
 
     fam_shap_rows = {}
     for fam in major_families:
         mask = (te_rand_df["family"] == fam).values
-        vals = np.abs(shap_vals_te[mask][:, top12_idx]).mean(axis=0)
-        fam_shap_rows[fam] = vals / (vals.sum() + 1e-12) * 100.0
+        all_vals = np.abs(shap_vals_te[mask]).mean(axis=0)
+        fam_shap_rows[fam] = all_vals[top12_idx] / (all_vals.sum() + 1e-12) * 100.0
     pd.DataFrame(fam_shap_rows, index=top12_feats).to_csv(RES_DIR / "shap_family_heatmap.csv")
 
-    # Out-of-fold Commercial Polymer Benchmark (zero leakage!)
+    # Out-of-fold Commercial Polymer Benchmark (strictly leak-free per-fold preprocessing)
     commercial_targets = {
         "PE (Polyethylene)": "*C*",
         "PP (Polypropylene)": "*CC(*)C",
@@ -463,13 +463,19 @@ def main():
         "PA6 (Nylon-6)": "*CCCCCC(=O)N*",
         "Kapton-type PI": "*N1C(=O)c2cc3C(=O)N(c4ccc(Oc5ccc(*)cc5)cc4)C(=O)c3cc2C1=O",
     }
+    oof_preds = np.zeros(n_polymers, dtype=float)
+    for f_tr_idx, f_va_idx in kf.split(idx_all):
+        Xf3_f_tr, [Xf3_f_va], _ = clean_feature_matrix(X_f3_tri_pn.iloc[f_tr_idx], [X_f3_tri_pn.iloc[f_va_idx]])
+        Xhyb_f_tr = pd.concat([Xf3_f_tr.reset_index(drop=True), X_f4_fp.iloc[f_tr_idx].reset_index(drop=True)], axis=1)
+        Xhyb_f_va = pd.concat([Xf3_f_va.reset_index(drop=True), X_f4_fp.iloc[f_va_idx].reset_index(drop=True)], axis=1)
+        oof_xgb = XGBRegressor(n_estimators=800, learning_rate=0.035, max_depth=6, subsample=0.8, colsample_bytree=0.65, reg_lambda=2.0, random_state=42, n_jobs=-1)
+        oof_xgb.fit(Xhyb_f_tr, y[f_tr_idx])
+        oof_preds[f_va_idx] = oof_xgb.predict(Xhyb_f_va)
+    oof_metrics = metrics_dict(y, oof_preds)
+    print(f"\nFull-Dataset 5-Fold Leak-Free OOF Hybrid XGBoost: R2={oof_metrics['R2']:.4f}, RMSE={oof_metrics['RMSE']:.2f} K, MAE={oof_metrics['MAE']:.2f} K", flush=True)
+
     X_f3_all, [], f3_all_cols = clean_feature_matrix(X_f3_tri_pn, [])
     X_hyb_all = pd.concat([X_f3_all.reset_index(drop=True), X_f4_fp.reset_index(drop=True)], axis=1)
-
-    oof_xgb = XGBRegressor(n_estimators=800, learning_rate=0.035, max_depth=6, subsample=0.8, colsample_bytree=0.65, reg_lambda=2.0, random_state=42, n_jobs=-1)
-    oof_preds = cross_val_predict(oof_xgb, X_hyb_all, y, cv=kf, n_jobs=-1)
-    oof_metrics = metrics_dict(y, oof_preds)
-    print(f"\nFull-Dataset 5-Fold OOF Hybrid XGBoost: R2={oof_metrics['R2']:.4f}, RMSE={oof_metrics['RMSE']:.2f} K, MAE={oof_metrics['MAE']:.2f} K", flush=True)
 
     full_hybrid_model = StackingRegressor(
         estimators=[

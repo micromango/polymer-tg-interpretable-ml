@@ -5,7 +5,14 @@ import pandas as pd
 from rdkit import Chem, DataStructs
 from rdkit.Chem import rdFingerprintGenerator
 
-from src.featurizer import build_oligomer, canonicalize_psmiles, cap_psmiles, compute_sa_score
+from src.featurizer import (
+    are_periodic_equivalent,
+    build_oligomer,
+    canonicalize_psmiles,
+    cap_psmiles,
+    compute_sa_score,
+    empirical_formula_sig,
+)
 
 
 # Chemically authentic polymer building blocks (all verified linear 2-attachment templates)
@@ -146,63 +153,54 @@ def _couple_blocks(smi_a: str, smi_b: str, linker: str = "") -> str:
 
 
 def generate_novel_library(existing_canon_smiles: Set[str]) -> pd.DataFrame:
-    """Generate a diverse, chemically valid virtual screening library absent from training data."""
+    """Generate a diverse virtual library strictly absent from training data (cut-point & repeat-multiple invariant)."""
     records = []
-    seen = set(existing_canon_smiles)
+    seen_canon = set(existing_canon_smiles)
+    seen_by_sig: Dict[Tuple, List[Tuple[str, int]]] = {}
+    for s in existing_canon_smiles:
+        sig, n = empirical_formula_sig(s)
+        if sig is not None:
+            seen_by_sig.setdefault(sig, []).append((s, n))
+
+    def _try_add(psmi: str, design_class: str, cname: str, sname: str):
+        if not psmi or psmi.count("*") != 2 or psmi in seen_canon:
+            return
+        sig, nv = empirical_formula_sig(psmi)
+        if sig is not None:
+            for existing_s, ne in seen_by_sig.get(sig, []):
+                if are_periodic_equivalent(psmi, nv, existing_s, ne):
+                    return
+        seen_canon.add(psmi)
+        if sig is not None:
+            seen_by_sig.setdefault(sig, []).append((psmi, nv))
+        records.append({
+            "SMILES": psmi,
+            "Design_Class": design_class,
+            "Block_A": cname,
+            "Block_B": sname,
+        })
 
     # 1. Polyimides: Imide core + Spacer (direct N-spacer bond)
     for cname, csmi in IMIDE_CORES.items():
         for sname, ssmi in SPACERS.items():
-            psmi = _couple_blocks(csmi, ssmi, linker="")
-            if psmi and psmi not in seen and psmi.count("*") == 2:
-                seen.add(psmi)
-                records.append({
-                    "SMILES": psmi,
-                    "Design_Class": "Polyimide",
-                    "Block_A": cname,
-                    "Block_B": sname,
-                })
+            _try_add(_couple_blocks(csmi, ssmi, linker=""), "Polyimide", cname, sname)
 
     # 2. Polyamides: Diacid core + Diamine spacer (linker = N)
     for cname, csmi in DIACID_CORES.items():
         for sname, ssmi in SPACERS.items():
-            psmi = _couple_blocks(csmi, ssmi, linker="N")
-            if psmi and psmi not in seen and psmi.count("*") == 2:
-                seen.add(psmi)
-                records.append({
-                    "SMILES": psmi,
-                    "Design_Class": "Polyamide",
-                    "Block_A": cname,
-                    "Block_B": sname,
-                })
+            _try_add(_couple_blocks(csmi, ssmi, linker="N"), "Polyamide", cname, sname)
 
     # 3. Polyesters: Diacid core + Diol spacer (linker = O)
     for cname, csmi in DIACID_CORES.items():
         for sname, ssmi in SPACERS.items():
-            psmi = _couple_blocks(csmi, ssmi, linker="O")
-            if psmi and psmi not in seen and psmi.count("*") == 2:
-                seen.add(psmi)
-                records.append({
-                    "SMILES": psmi,
-                    "Design_Class": "Polyester",
-                    "Block_A": cname,
-                    "Block_B": sname,
-                })
+            _try_add(_couple_blocks(csmi, ssmi, linker="O"), "Polyester", cname, sname)
 
     # 4. Poly(arylene ether)s / High-performance Polyethers: Aryl core + Diol spacer (linker = O)
     for cname, csmi in ARYL_CORES.items():
         for sname, ssmi in SPACERS.items():
             if cname.split("_")[0] == sname.split("_")[0]:
                 continue
-            psmi = _couple_blocks(csmi, ssmi, linker="O")
-            if psmi and psmi not in seen and psmi.count("*") == 2:
-                seen.add(psmi)
-                records.append({
-                    "SMILES": psmi,
-                    "Design_Class": "Polyether",
-                    "Block_A": cname,
-                    "Block_B": sname,
-                })
+            _try_add(_couple_blocks(csmi, ssmi, linker="O"), "Polyether", cname, sname)
 
     df_virt = pd.DataFrame(records)
     # Compute SA Score & validate trimerization
